@@ -1,4 +1,5 @@
 import { getLinuxProcessorInfo } from "./linux-capable-processors"
+import { matchesParameterValue } from "./matchesParameterValue"
 import type {
   DigiKeyKeywordResponse,
   DigiKeyProduct,
@@ -300,19 +301,12 @@ const matchesParameter = (
   )
   if (values.length === 0) return true
 
-  const expectedNumber = parseEngineeringValue(expected)
-  return values.some((value) => {
-    const actualNumber = parseEngineeringValue(value)
-    if (expectedNumber !== null && actualNumber !== null) {
-      const scale = Math.max(
-        Math.abs(expectedNumber),
-        Math.abs(actualNumber),
-        1,
-      )
-      return Math.abs(expectedNumber - actualNumber) / scale < 0.001
+  for (const candidateText of values) {
+    if (matchesParameterValue(candidateText, { filterName, expected })) {
+      return true
     }
-    return value.toLowerCase().includes(expected.toLowerCase())
-  })
+  }
+  return false
 }
 
 export const applyPostFilters = (
