@@ -29,13 +29,17 @@ const parseErrorBody = async (response: Response): Promise<string> => {
   if (!text) return `${response.status} ${response.statusText}`
 
   try {
-    const parsed = JSON.parse(text) as Record<string, unknown>
-    return String(
-      parsed.detail ??
-        parsed.ErrorMessage ??
-        parsed.title ??
-        `${response.status} ${response.statusText}`,
-    )
+    const parsed = JSON.parse(text) as unknown
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>
+      return String(
+        record.detail ??
+          record.ErrorMessage ??
+          record.title ??
+          `${response.status} ${response.statusText}`,
+      )
+    }
+    return `${response.status} ${response.statusText}`
   } catch {
     return text.slice(0, 300)
   }
@@ -92,7 +96,7 @@ export class DigiKeyClient {
 
   private get baseUrl(): string {
     return (this.env.DIGIKEY_API_BASE_URL ?? "https://api.digikey.com").replace(
-      /\/$/,
+      /\/+$/,
       "",
     )
   }
@@ -134,18 +138,23 @@ export class DigiKeyClient {
       )
     }
 
-    const body = (await response.json()) as {
-      access_token?: string
-      expires_in?: number
-    }
-    if (!body.access_token) {
+    const rawBody = await response.json().catch(() => {
+      throw new DigiKeyApiError("Invalid DigiKey OAuth JSON response", 502)
+    })
+    const body =
+      rawBody && typeof rawBody === "object" && !Array.isArray(rawBody)
+        ? (rawBody as { access_token?: unknown; expires_in?: unknown })
+        : null
+    if (typeof body?.access_token !== "string" || !body.access_token) {
       throw new DigiKeyApiError(
         "DigiKey OAuth response did not include an access token",
         502,
       )
     }
 
-    const expiresInSeconds = Number(body.expires_in ?? 599)
+    const parsedExpires = Number(body.expires_in)
+    const expiresInSeconds =
+      Number.isFinite(parsedExpires) && parsedExpires > 0 ? parsedExpires : 599
     this.token = {
       value: body.access_token,
       expiresAt: Date.now() + expiresInSeconds * 1_000,
@@ -188,16 +197,19 @@ export class DigiKeyClient {
       )
     }
 
-    const remainingHeader = response.headers.get("x-ratelimit-remaining")
-    const parsedRemaining = remainingHeader
-      ? Number.parseInt(remainingHeader, 10)
-      : Number.NaN
+    const remainingHeader = response.headers
+      .get("x-ratelimit-remaining")
+      ?.trim()
+    const parsedRemaining =
+      remainingHeader && /^\d+$/.test(remainingHeader)
+        ? Number(remainingHeader)
+        : Number.NaN
 
     return {
       response: (await response.json()) as DigiKeyKeywordResponse,
-      rateLimitRemaining: Number.isNaN(parsedRemaining)
-        ? null
-        : parsedRemaining,
+      rateLimitRemaining: Number.isSafeInteger(parsedRemaining)
+        ? parsedRemaining
+        : null,
     }
   }
 }

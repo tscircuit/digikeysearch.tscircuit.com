@@ -284,10 +284,10 @@ const handleIndexedSearch = async (
   origin: string | null,
 ): Promise<Response> => {
   const query = url.searchParams.get("q")?.trim() ?? ""
-  const limit = Math.min(
-    50,
-    Math.max(1, Number.parseInt(url.searchParams.get("limit") ?? "10", 10)),
-  )
+  const parsedLimit = Number.parseInt(url.searchParams.get("limit") ?? "10", 10)
+  const limit = Number.isFinite(parsedLimit)
+    ? Math.min(50, Math.max(1, parsedLimit))
+    : 10
   const components = query ? await searchIndexedParts(env, query, limit) : []
   return jsonResponse(
     { query, components, source: "digikey-d1-index", partial: true },

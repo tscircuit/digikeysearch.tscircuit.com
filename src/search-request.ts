@@ -20,10 +20,14 @@ export const parseParametricFilters = (
     const match = /^param_(\d+)_(\d+)$/.exec(name)
     if (!match || !rawValue) continue
 
-    const valueIds = rawValue
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean)
+    const valueIds = [
+      ...new Set(
+        rawValue
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+      ),
+    ].sort()
     if (valueIds.length === 0) continue
 
     filters.push({
@@ -66,11 +70,14 @@ export const createSearchRequest = (
     responseKey: category?.responseKey ?? "components",
     sourceKind: category ? "category" : "search",
     postFilters,
-    manufacturerIds: (url.searchParams.get("manufacturer") ?? "")
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean)
-      .sort(),
+    manufacturerIds: [
+      ...new Set(
+        (url.searchParams.get("manufacturer") ?? "")
+          .split(",")
+          .map((value) => value.trim())
+          .filter(Boolean),
+      ),
+    ].sort(),
     parametricFilters: parseParametricFilters(url.searchParams),
   }
 }
