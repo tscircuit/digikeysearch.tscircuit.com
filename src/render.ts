@@ -88,20 +88,31 @@ button { @apply bg-blue-500 hover:bg-blue-700 text-white font-bold py-0.5 px-3 r
 </html>`
 
 export const renderHomePage = (): string => {
-  const links = [
+  const categories: Pick<CategoryDefinition, "path" | "label" | "aliases">[] = [
     { path: "/categories/list", label: "Categories" },
     { path: "/footprint_index/list", label: "Package Index" },
     ...CATEGORY_DEFINITIONS,
   ]
-    .map(
-      ({ path, label }) =>
-        `<a href="${escapeHtml(path)}">${escapeHtml(label)}</a>`,
-    )
+  const links = categories
+    .map(({ path, label, aliases }) => {
+      const title = aliases ? ` title="${escapeHtml(aliases.join(", "))}"` : ""
+      return `<a${title} href="${escapeHtml(path)}">${escapeHtml(label)}</a>`
+    })
     .join("")
 
   return renderShell(
     "/",
-    `<div><div class="flex flex-wrap gap-4 *:text-lg *:border *:rounded *:p-2 *:border-gray-300 *:w-32 *:text-sm *:text-center">${links}</div></div>`,
+    `<div>
+      <input type="search" aria-label="Filter categories" placeholder="Filter categories" class="my-2 w-64 max-w-full text-sm"
+        oninput="const q = this.value.trim().toLowerCase()
+          let count = 0
+          for (const link of document.querySelectorAll('#categories a')) {
+            link.hidden = !link.textContent.toLowerCase().includes(q) && !link.title.toLowerCase().includes(q)
+            if (!link.hidden) count++
+          }
+          this.nextElementSibling.hidden = count > 0" />
+      <p role="status" hidden>No matching categories</p>
+      <div id="categories" class="flex flex-wrap gap-4 *:text-lg *:border *:rounded *:p-2 *:border-gray-300 *:w-32 *:text-sm *:text-center">${links}</div></div>`,
   )
 }
 
@@ -201,7 +212,7 @@ const renderParameters = (parameters: Record<string, string>): string => {
 
 const renderPartsTable = (
   parts: NormalizedPart[],
-  showProcessorMetadata = false,
+  extraColumns: readonly (keyof NormalizedPart)[] = [],
 ): string => {
   if (parts.length === 0) return "<p>No in-stock results found.</p>"
   const rows = parts
@@ -211,7 +222,7 @@ const renderPartsTable = (
         <td class="border border-gray-300 p-1">${escapeHtml(part.mfr)}</td>
         <td class="border border-gray-300 p-1">${escapeHtml(part.manufacturer)}</td>
         <td class="border border-gray-300 p-1">${escapeHtml(part.package)}</td>
-        ${showProcessorMetadata ? [part.chip_family, part.architecture, part.cpu_core].map((value) => `<td class="border border-gray-300 p-1">${escapeHtml(value)}</td>`).join("") : ""}
+        ${extraColumns.map((key) => `<td class="border border-gray-300 p-1">${escapeHtml(part[key])}</td>`).join("")}
         <td class="border border-gray-300 p-1">${escapeHtml(part.description)}</td>
         <td class="border border-gray-300 p-1 text-right">${part.stock.toLocaleString("en-US")}</td>
         <td class="border border-gray-300 p-1 text-right">${escapeHtml(formatPrice(part.price))}</td>
@@ -227,9 +238,9 @@ const renderPartsTable = (
         "MFR",
         "Manufacturer",
         "Package",
-        ...(showProcessorMetadata
-          ? ["Chip Family", "Architecture", "CPU Core"]
-          : []),
+        ...extraColumns.map((key) =>
+          key === "cpu_core" ? "CPU Core" : titleCase(key),
+        ),
         "Description",
         "Stock",
         "Price",
@@ -252,11 +263,24 @@ export const renderSearchPage = (
   requestUrl: string,
 ): string => {
   const url = new URL(requestUrl)
-  const isLinuxProcessorCategory =
-    category?.path === "/linux_capable_processors/list"
-  const description = isLinuxProcessorCategory
-    ? '<p class="my-1 text-gray-600">Application processors with documented Linux support.</p>'
-    : ""
+  const imaging = category?.requiredPostFilters?.imaging_category
+  let description = ""
+  let columns: (keyof NormalizedPart)[] = []
+  if (imaging) {
+    columns = ["sensor_type", "array_type", "resolution", "shutter"]
+    const related =
+      imaging === "camera"
+        ? 'Assembled camera modules and boards. <a href="/image_sensors/list">Browse Image Sensors</a>'
+        : 'Individual image sensors and line scanners. <a href="/image_sensors/list?sensor_type=CMOS">CMOS sensors</a> · <a href="/cameras/list">Browse Cameras</a>'
+    description = `<p class="my-1 text-gray-600">${related} Blank specifications are unknown.</p>`
+    if (!payload.components.length && category) {
+      description += `<a href="${escapeHtml(category.path)}">Clear filters</a>`
+    }
+  } else if (category?.path === "/linux_capable_processors/list") {
+    columns = ["chip_family", "architecture", "cpu_core"]
+    description =
+      '<p class="my-1 text-gray-600">Application processors with documented Linux support.</p>'
+  }
   const freshness = payload.stale
     ? `<span class="text-amber-700">Serving stale cache while DigiKey refreshes.</span>`
     : payload.cached
@@ -265,7 +289,7 @@ export const renderSearchPage = (
 
   return renderShell(
     pathname,
-    `<div><h2>${escapeHtml(label)}</h2>${description}${renderFilters(category, payload, url)}<div class="my-1">${freshness} ${payload.total.toLocaleString("en-US")} matching products.</div>${renderPartsTable(payload.components, isLinuxProcessorCategory)}</div>`,
+    `<div><h2>${escapeHtml(label)}</h2>${description}${renderFilters(category, payload, url)}<div class="my-1">${freshness} ${payload.total.toLocaleString("en-US")} matching products.</div>${renderPartsTable(payload.components, columns)}</div>`,
     `${label} - DigiKey Parts Search`,
     requestUrl,
   )
