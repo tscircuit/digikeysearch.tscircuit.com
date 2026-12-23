@@ -1,3 +1,4 @@
+import { filterImagingParts } from "./imaging"
 import { getLinuxProcessorInfo } from "./linux-capable-processors"
 import type {
   DigiKeyKeywordResponse,
@@ -320,6 +321,12 @@ export const applyPostFilters = (
   filters: Record<string, string> | undefined,
 ): NormalizedPart[] => {
   if (!filters || Object.keys(filters).length === 0) return parts
+  if (filters.imaging_category) {
+    const matches = filterImagingParts(parts, filters)
+    return filters.package
+      ? matches.filter((part) => matchesPackage(part, filters.package))
+      : matches
+  }
   let candidates = parts
   if ("linux_capable_processor" in filters) {
     if (filters.linux_capable_processor !== "true") return []
